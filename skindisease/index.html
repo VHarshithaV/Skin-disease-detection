@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Skin Disease Detection & Monitoring — Final</title>
+  <link rel="stylesheet" href="background.css"> 
+
+  <!-- LIBRARIES -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <style>
+    :root{
+      --bg:#f7f7f7; --card:#fff; --text:#0b1220; --muted:#6b7280; --accent:#0ea5e9;
+    }
+    [data-theme="dark"]{ --bg:#071028; --card:#071826; --text:#e6eef8; --muted:#9fb2cf; --accent:#60a5fa; }
+    *{box-sizing:border-box}
+    body{font-family:Inter, system-ui, Arial; margin:18px; background:var(--bg); color:var(--text);}
+    .wrap{max-width:1000px; margin:14px auto;}
+    header{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px}
+    h1{font-size:20px;margin:0}
+    .muted{color:var(--muted); font-size:13px}
+    .controls{display:flex;gap:8px;align-items:center}
+    .card{background:var(--card); padding:14px; border-radius:10px; box-shadow:0 6px 18px rgba(2,6,23,0.06); margin-bottom:12px}
+    .grid{display:grid;grid-template-columns:1fr 380px;gap:12px}
+    .form-row{display:grid;grid-template-columns:1fr 1fr; gap:10px}
+    label{font-weight:600;font-size:13px;color:var(--muted);display:block;margin-bottom:6px}
+    input[type="number"], select, input[type="file"], button, input[type="text"]{width:100%;padding:8px;border-radius:8px;border:1px solid #d1d5db;background:transparent}
+    .symptoms{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .btn{display:inline-block;padding:10px 12px;border-radius:8px;background:var(--accent);color:white;border:none;cursor:pointer}
+    .btn-outline{background:transparent;border:1px solid var(--accent);color:var(--accent)}
+    .result-block{padding:12px;border-radius:8px;background:linear-gradient(180deg,#fff7f0,#fffdf8);border-left:6px solid #f59e0b}
+    .row{display:flex;gap:8px;flex-wrap:wrap}
+    .small-card{padding:12px;border-radius:8px;background:var(--card);text-align:center}
+    img.preview{max-width:100%;border-radius:8px;margin-top:8px;display:block}
+    canvas{background:transparent}
+    @media(max-width:920px){.grid{grid-template-columns:1fr}}
+
+    /* Risk badge colors */
+    .risk-badge-low { color:#059669; font-weight:700; }
+    .risk-badge-mid { color:#d97706; font-weight:700; }
+    .risk-badge-high { color:#dc2626; font-weight:700; }
+
+    /* Confidence bar */
+    .confidence-bar { height:10px; background:#e6eef8; border-radius:6px; overflow:hidden; margin-top:8px; }
+    .confidence-fill { height:100%; width:0%; background:linear-gradient(90deg,#60a5fa,#06b6d4); transition: width 700ms ease; }
+
+    /* Small label */
+    .small-muted { font-size:12px; color:var(--muted); margin-top:6px; }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="pageRoot">
+    <header>
+      <div>
+        <h1>Skin Disease Detection & Monitoring</h1>
+        <div class="muted">AI-assisted lesion classification + local client-side monitoring</div>
+      </div>
+
+      <div class="controls">
+        <button class="btn-outline" id="themeToggle">Dark</button>
+        <button class="btn" id="downloadPdfBtn">Download Report (PDF)</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- LEFT: Form -->
+      <div>
+        <div class="card">
+          <h3 style="margin:0 0 10px 0">Patient Info & Lesion Details</h3>
+
+          <div class="form-row">
+            <div>
+              <label>Age</label>
+              <input id="age" type="number" min="0" />
+            </div>
+            <div>
+              <label>Sex</label>
+              <select id="sex">
+                <option value="unknown">Prefer not to say</option>
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row" style="margin-top:8px">
+            <div>
+              <label>Lesion size (mm) — approx.</label>
+              <input id="lesionSize" type="number" step="0.1" />
+            </div>
+            <div>
+              <label>Location on body</label>
+              <input id="location" type="text" placeholder="e.g., left forearm" />
+            </div>
+          </div>
+
+          <div style="margin-top:12px">
+            <label>Symptoms (check all that apply)</label>
+            <div class="symptoms">
+              <label><input class="symptom" type="checkbox" value="itch"/> Itching</label>
+              <label><input class="symptom" type="checkbox" value="bleed"/> Bleeding</label>
+              <label><input class="symptom" type="checkbox" value="pain"/> Pain</label>
+              <label><input class="symptom" type="checkbox" value="grow"/> Rapid growth</label>
+              <label><input class="symptom" type="checkbox" value="color"/> Color change</label>
+              <label><input class="symptom" type="checkbox" value="scale"/> Flaking/scaling</label>
+              <label><input class="symptom" type="checkbox" value="red"/> Redness</label>
+              <label><input class="symptom" type="checkbox" value="oozing"/> Oozing</label>
+            </div>
+          </div>
+
+          <div style="margin-top:12px">
+            <label>Upload lesion image (jpg/png)</label>
+            <input id="lesionImage" type="file" accept="image/*" />
+            <img id="imgPreview" class="preview" src="" alt="" style="display:none" />
+            <div style="margin-top:8px" class="muted">Tip: crop close to lesion; consistent lighting improves model reliability.</div>
+          </div>
+
+          <div style="margin-top:12px" class="row">
+            <button class="btn" id="runBtn">Check Risk & Detect</button>
+            <button class="btn-outline" id="speakBtn">🔊 Speak Result</button>
+            <button class="btn-outline" id="gradcamBtn">Grad-CAM</button>
+          </div>
+        </div>
+
+        <div class="card" id="historyCard">
+          <h3 style="margin:0 0 10px 0">Local History</h3>
+          <div id="historyList" class="muted">No entries yet.</div>
+          <div style="margin-top:8px" class="row">
+            <button class="btn-outline" id="clearHistory">Clear History</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: Dashboard & Results -->
+      <aside>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <h3 style="margin:0">Results & Dashboard</h3>
+            <div class="muted" id="lastRun">No run yet</div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+            <div class="small-card">
+              <div class="muted">Lesion Size (mm)</div>
+              <div id="sizeDisplay" style="font-weight:700">-</div>
+            </div>
+            <div class="small-card">
+              <div class="muted">Predicted Class</div>
+              <div id="classDisplay" style="font-weight:700">-</div>
+            </div>
+            <div class="small-card">
+              <div class="muted">Symptoms Count</div>
+              <div id="symDisplay" style="font-weight:700">-</div>
+            </div>
+            <div class="small-card">
+              <div class="muted">Risk Score</div>
+              <div id="riskDisplay" style="font-weight:700">-</div>
+            </div>
+          </div>
+
+          <!-- Confidence bar (hidden until a prediction is available) -->
+          <div id="confidenceContainer" style="display:none; margin-top:10px">
+            <div class="small-muted" id="confidenceLabel">Confidence:</div>
+            <div class="confidence-bar" id="confidenceBar"><div class="confidence-fill" id="confidenceFill"></div></div>
+          </div>
+
+          <div id="resultArea" style="margin-top:12px"></div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h3 style="margin:0 0 8px 0">Trends (last entries)</h3>
+          <canvas id="trendCanvas" height="220"></canvas>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h3 style="margin:0 0 8px 0">Model Info</h3>
+          <div id="modelInfo" class="muted">Attempting to load <code>model/model.json</code> — place TFJS model in /model/</div>
+          <div class="muted" style="margin-top:6px">Model type: binary (sigmoid) or multiclass (softmax) supported.</div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="muted" style="margin-top:14px">
+      Demo only — not a substitute for professional medical diagnosis. If you suspect melanoma or a dangerous lesion, seek a qualified clinician immediately.
+    </footer>
+  </div>
+
+<script>
+/* ================= Global & Config ================= */
+/*
+  IMPORTANT:
+  - Ensure your TFJS model's output order matches CLASS_LABELS (index 0 => CLASS_LABELS[0], etc.)
+  - If your model is binary, code handles length==1 case.
+*/
+const CLASS_LABELS = [
+  "Normal Skin",
+  "Acne Vulgaris",
+  "Eczema (Atopic Dermatitis)",
+  "Psoriasis",
+  "Vitiligo",
+  "Melanocytic Nevus (Mole)",
+  "Actinic Keratosis",
+  "Seborrheic Keratosis",
+  "Basal Cell Carcinoma",
+  "Squamous Cell Carcinoma",
+  "Suspicious / Possible Melanoma"
+];
+
+const DISEASE_INFO = {
+  "Normal Skin": {
+    desc: "No abnormal lesion detected.",
+    treat: ["General moisturization", "Regular monitoring"]
+  },
+  "Acne Vulgaris": {
+    desc: "Inflammation of hair follicles leading to pimples.",
+    treat: ["Benzoyl peroxide", "Topical retinoids", "Avoid oily cosmetics"]
+  },
+  "Eczema (Atopic Dermatitis)": {
+    desc: "Red, itchy, inflamed patches of skin.",
+    treat: ["Moisturizers", "Topical steroids", "Avoid triggers like dust/soaps"]
+  },
+  "Psoriasis": {
+    desc: "Autoimmune condition causing thick scaly patches.",
+    treat: ["Topical corticosteroids", "Vitamin D creams", "Light therapy"]
+  },
+  "Vitiligo": {
+    desc: "Loss of pigment in patches of skin.",
+    treat: ["Topical steroids", "Phototherapy", "Camouflage makeup"]
+  },
+  "Melanocytic Nevus (Mole)": {
+    desc: "Benign mole formed by pigment-producing cells.",
+    treat: ["Usually harmless", "Monitor for ABCD changes"]
+  },
+  "Actinic Keratosis": {
+    desc: "Precancerous lesion due to sun damage.",
+    treat: ["Cryotherapy", "Topical 5-FU", "Dermatologist follow-up required"]
+  },
+  "Seborrheic Keratosis": {
+    desc: "Benign, waxy, wart-like growths.",
+    treat: ["Generally harmless", "Removal optional"]
+  },
+  "Basal Cell Carcinoma": {
+    desc: "Most common skin cancer, slow-growing.",
+    treat: ["Surgical removal", "Mohs surgery", "Dermatology consultation"]
+  },
+  "Squamous Cell Carcinoma": {
+    desc: "Second most common skin cancer, may spread.",
+    treat: ["Surgery", "Radiation therapy", "Urgent medical attention"]
+  },
+  "Suspicious / Possible Melanoma": {
+    desc: "Dangerous skin cancer requiring urgent attention.",
+    treat: ["Immediate dermatology visit", "Biopsy evaluation"]
+  }
+};
+
+const STORAGE_KEY = 'skin_history_v1';
+let model = null;
+
+/* ================= Helpers ================= */
+const $ = id => document.getElementById(id);
+const now = () => new Date().toLocaleString();
+
+/* ================= Theme Toggle ================= */
+$('themeToggle').addEventListener('click', ()=> {
+  const root = document.documentElement;
+  if(root.hasAttribute('data-theme')){ root.removeAttribute('data-theme'); $('themeToggle').textContent='Dark'; }
+  else { root.setAttribute('data-theme','dark'); $('themeToggle').textContent='Light'; }
+});
+
+/* ================= Load TFJS model (best-effort) ================= */
+async function loadModel(){
+  try{
+    model = await tf.loadLayersModel('model/model.json');
+    $('modelInfo').textContent = 'Model loaded from model/model.json';
+    console.log('Loaded model:', model);
+  }catch(err){
+    model = null;
+    $('modelInfo').textContent = 'Model not found or failed to load. Place TFJS model in /model/';
+    console.warn('Model load error:', err);
+  }
+}
+loadModel();
+
+/* ================= Image preview ================= */
+$('lesionImage').addEventListener('change', (e)=> {
+  const f = e.target.files && e.target.files[0];
+  const preview = $('imgPreview');
+  if(!f){ preview.style.display='none'; preview.src=''; return; }
+  preview.src = URL.createObjectURL(f);
+  preview.style.display = 'block';
+});
+
+/* ================= Run detection ================= */
+$('runBtn').addEventListener('click', runDetection);
+
+async function runDetection(){
+  // Inputs
+  const age = Number($('age').value) || 0;
+  const sex = $('sex').value || 'unknown';
+  const lesionSize = Number($('lesionSize').value) || 0;
+  const location = $('location').value || '';
+  const symptomsChecked = Array.from(document.querySelectorAll('.symptom:checked')).map(i=>i.value);
+  const symptomsCount = symptomsChecked.length;
+
+  if(!$('lesionImage').files.length && !confirm('No image uploaded. Continue with heuristic risk only?')) return;
+
+  // Heuristic risk scoring (simple demo)
+  let risk = 0;
+  if(age > 50) risk += 10;
+  if(lesionSize >= 6) risk += 20; // >6mm may be more concerning
+  if(symptomsChecked.includes('grow')) risk += 25;
+  if(symptomsChecked.includes('color')) risk += 20;
+  if(symptomsChecked.includes('bleed')) risk += 20;
+  if(symptomsChecked.includes('pain')) risk += 10;
+  risk += Math.min(20, symptomsCount * 6);
+  risk = Math.min(100, Math.round(risk));
+
+  // Condition text
+  let condition = 'Low Risk - Monitor';
+  if(risk >= 65) condition = 'High Risk - See dermatologist';
+  else if(risk >= 30) condition = 'Moderate Risk - Consider consultation';
+
+  // Display lesion size & symptom count
+  $('sizeDisplay').textContent = lesionSize ? lesionSize + ' mm' : '-';
+  $('symDisplay').textContent = symptomsCount;
+
+  // Reset confidence UI
+  $('confidenceContainer').style.display = 'none';
+  $('confidenceFill').style.width = '0%';
+  $('confidenceLabel').textContent = 'Confidence:';
+
+  // Prediction via model if image + model present
+  let classResult = 'No image uploaded.';
+  let predictedName = '';
+  let confidence = 0;
+
+  if($('lesionImage').files.length){
+    if(!model){
+      classResult = 'Model not loaded — place TFJS model in /model/ to enable detection.';
+    } else {
+      try{
+        const file = $('lesionImage').files[0];
+        const img = new Image();
+        img.src = URL.createObjectURL(file);
+        await new Promise(r => img.onload = r);
+
+        // Preprocess to model input (adjust target/normalization to your model)
+        const target = 224;
+        let t = tf.browser.fromPixels(img).toFloat();
+        t = tf.image.resizeBilinear(t, [target, target]);
+        t = t.expandDims(0).div(tf.scalar(255));
+
+        const pred = model.predict(t);
+        let outArr = null;
+        if(Array.isArray(pred)){
+          outArr = await pred[0].data();
+          outArr = Array.from(outArr);
+        } else {
+          const data = await pred.data();
+          outArr = Array.from(data);
+        }
+
+        if(outArr.length === 1){
+          // binary sigmoid
+          const p = outArr[0];
+          confidence = +(p*100).toFixed(1);
+          if(p > 0.5){
+            classResult = `Suspicious / Possible Lesion (confidence ${confidence}%)`;
+            predictedName = "Suspicious / Possible Melanoma";
+          } else {
+            classResult = `Likely Normal (confidence ${(100 - confidence).toFixed(1)}%)`;
+            predictedName = "Normal Skin";
+            confidence = +(100 - confidence).toFixed(1); // show percent in favor of predicted class
+          }
+        } else {
+          // multiclass softmax
+          let maxIdx = 0;
+          for(let i=1;i<outArr.length;i++) if(outArr[i] > outArr[maxIdx]) maxIdx = i;
+          confidence = +(outArr[maxIdx]*100).toFixed(1);
+          predictedName = CLASS_LABELS[maxIdx] || `Class ${maxIdx}`;
+          classResult = `${predictedName} (confidence ${confidence}%)`;
+        }
+        // Increase heuristic risk slightly for suspicious classes
+        if(predictedName.toLowerCase().includes('melanoma') || predictedName.toLowerCase().includes('suspicious')){
+          risk = Math.min(100, risk + 20);
+          if(risk >= 65) condition = 'High Risk - See dermatologist';
+        }
+
+        // Update confidence bar
+        $('confidenceContainer').style.display = 'block';
+        $('confidenceFill').style.width = confidence + '%';
+        $('confidenceLabel').textContent = `Confidence: ${confidence}%`;
+
+      }catch(err){
+        console.error(err);
+        classResult = 'Prediction error: ' + (err.message || err);
+      }
+    }
+  }
+
+  // Use predictedName fallback (if multiclass not used, we may parse from classResult)
+  if(!predictedName){
+    const parsed = classResult.split('(')[0].trim();
+    predictedName = parsed || 'Unknown';
+  }
+
+  // Severity badge
+  let riskClass = 'risk-badge-low';
+  if(risk >= 65) riskClass = 'risk-badge-high';
+  else if(risk >= 30) riskClass = 'risk-badge-mid';
+
+  $('classDisplay').textContent = classResult.split('\n')[0];
+  $('riskDisplay').innerHTML = `<span class="${riskClass}">${risk}%</span>`;
+  $('lastRun').textContent = 'Last run: ' + now();
+
+  // Fetch disease info
+  const diseaseInfo = DISEASE_INFO[predictedName] || {desc:"No description available.", treat:[]};
+
+  // Advice lists
+  const precautions = [
+    "Avoid sunburn; use sunscreen",
+    "Avoid picking or squeezing lesion",
+    "Monitor for rapid size/color change",
+    "Document with photos periodically"
+  ];
+  const whenToSee = [
+    "If lesion grows rapidly",
+    "If bleeding, oozing or severe pain",
+    "If color change or irregular border",
+    "If doctor recommends biopsy"
+  ];
+
+  // Render result area with disease info and treatments
+  $('resultArea').innerHTML = `
+    <div class="result-block">
+      <h3 style="margin:0 0 6px 0">Result Summary</h3>
+      <div><strong>Risk (heuristic):</strong> ${risk}%</div>
+      <div><strong>Condition:</strong> ${condition}</div>
+      <div style="margin-top:8px"><strong>AI Prediction:</strong> ${classResult}</div>
+
+      <div style="margin-top:8px"><strong>Disease:</strong> ${predictedName}</div>
+
+      <div style="margin-top:8px">
+        <strong>Disease Description:</strong>
+        <div>${diseaseInfo.desc}</div>
+      </div>
+
+      <div style="margin-top:8px">
+        <strong>Suggested Treatments / Actions:</strong>
+        <ul>${(diseaseInfo.treat || []).map(x => `<li>${x}</li>`).join('')}</ul>
+      </div>
+
+      <div style="margin-top:8px"><strong>Precautions:</strong><ul>${precautions.map(x=>`<li>${x}</li>`).join('')}</ul></div>
+      <div><strong>When to see specialist:</strong><ul>${whenToSee.map(x=>`<li>${x}</li>`).join('')}</ul></div>
+    </div>
+  `;
+
+  // Save history
+  const severity = (risk >= 65) ? 'High' : (risk >= 30 ? 'Medium' : 'Low');
+  const entry = {
+    date: new Date().toISOString(),
+    age, sex, lesionSize, location, symptoms: symptomsChecked, symptomsCount, risk, severity, predictedName, classResult, confidence
+  };
+  saveHistoryEntry(entry);
+  renderHistory();
+  updateChart();
+}
+
+/* ================= Local History ================= */
+function saveHistoryEntry(entry){
+  const arr = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+  arr.push(entry);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(arr));
+}
+function loadHistory(){ return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); }
+function renderHistory(){
+  const arr = loadHistory().slice().reverse();
+  const el = $('historyList');
+  if(arr.length === 0){ el.innerHTML = '<div class="muted">No entries yet.</div>'; return; }
+  el.innerHTML = arr.map(item => {
+    const date = new Date(item.date).toLocaleString();
+    const classShort = (item.classResult || '').split('\n')[0];
+    return `<div style="padding:8px;border-bottom:1px solid #eee">
+      <div style="font-weight:700">${date} <span style="font-weight:500;color:#6b7280"> · ${item.severity} severity</span></div>
+      <div class="muted">Size: ${item.lesionSize || '-'} mm · Symptoms: ${item.symptomsCount} · Risk: ${item.risk}%</div>
+      <div style="margin-top:6px">${classShort} ${item.confidence ? `· ${item.confidence}%` : ''}</div>
+    </div>`;
+  }).join('');
+}
+$('clearHistory').addEventListener('click', ()=>{
+  if(!confirm('Clear local history?')) return;
+  localStorage.removeItem(STORAGE_KEY);
+  renderHistory();
+  updateChart();
+});
+renderHistory();
+
+/* ================= Charts (Chart.js) ================= */
+let trendChart = null;
+function updateChart(){
+  const data = loadHistory();
+  if(data.length === 0){ if(trendChart){ trendChart.destroy(); trendChart = null; } return; }
+  const last = data.slice(-20);
+  const labels = last.map(e => new Date(e.date).toLocaleDateString());
+  const sizeData = last.map(e => e.lesionSize || null);
+  const riskData = last.map(e => e.risk || null);
+
+  const ctx = $('trendCanvas').getContext('2d');
+  if(trendChart) trendChart.destroy();
+  trendChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Lesion size (mm)', data: sizeData, tension:0.3, borderWidth:2 },
+        { label: 'Risk (%)', data: riskData, tension:0.3, borderWidth:2 }
+      ]
+    },
+    options: { responsive:true, plugins:{legend:{position:'bottom'}} }
+  });
+}
+updateChart();
+
+/* ================= Text-to-Speech ================= */
+$('speakBtn').addEventListener('click', ()=>{
+  const classTxt = $('classDisplay').textContent || 'No prediction yet';
+  const resultEl = $('resultArea').textContent || '';
+  const txt = `Result: ${classTxt}. ${resultEl}. This is an AI-assisted tool — consult a dermatologist for confirmation.`;
+  const u = new SpeechSynthesisUtterance(txt);
+  speechSynthesis.speak(u);
+});
+
+/* ================= Grad-CAM (best-effort stub) ================= */
+$('gradcamBtn').addEventListener('click', async ()=>{
+  if(!model){ alert('Model not loaded — Grad-CAM not available.'); return; }
+  if(!$('lesionImage').files.length){ alert('Upload an image first to run Grad-CAM.'); return; }
+  alert('Grad-CAM is a placeholder: to implement fully you need model internals (named conv layers) and gradient access. See console for hints.');
+  console.warn('Grad-CAM: Implementing Grad-CAM in TFJS requires ability to identify convolutional layers and compute gradients. Exporting a model with named conv layers will help.');
+});
+
+/* ================= Download PDF (fixed) ================= */
+$('downloadPdfBtn').addEventListener('click', async ()=>{
+  const element = document.getElementById('pageRoot');
+  try{
+    const canvas = await html2canvas(element, { scale: 2 });
+    const imgData = canvas.toDataURL('image/png');
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ unit:'mm', format:'a4', orientation:'portrait' });
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const margin = 10;
+    const imgProps = pdf.getImageProperties(imgData);
+    const imgWidth = pageWidth - margin*2;
+    const imgHeight = (imgProps.height * imgWidth) / imgProps.width;
+    if(imgHeight <= (pageHeight - margin*2)){
+      pdf.addImage(imgData, 'PNG', margin, margin, imgWidth, imgHeight);
+    } else {
+      let position = 0;
+      let remainingHeight = imgHeight;
+      const canvasPageHeight = (pageHeight - margin*2) * (imgProps.width / imgWidth);
+      while(remainingHeight > 0){
+        const pageCanvas = document.createElement('canvas');
+        pageCanvas.width = canvas.width;
+        pageCanvas.height = Math.min(canvas.height - position, canvasPageHeight);
+        pageCanvas.getContext('2d').drawImage(canvas, 0, position, canvas.width, pageCanvas.height, 0, 0, canvas.width, pageCanvas.height);
+        const pageImg = pageCanvas.toDataURL('image/png');
+        pdf.addImage(pageImg, 'PNG', margin, margin, imgWidth, (pageCanvas.height * imgWidth) / canvas.width);
+        remainingHeight -= pageCanvas.height;
+        position += pageCanvas.height;
+        if(remainingHeight > 0) pdf.addPage();
+      }
+    }
+    pdf.save('skin_report.pdf');
+  }catch(err){
+    console.error('PDF generation failed', err);
+    alert('PDF generation failed: ' + (err.message || err));
+  }
+});
+
+/* ================= Initialize small UX tweaks ================= */
+(function init(){
+  document.querySelectorAll('input[type=number]').forEach(i => i.setAttribute('inputmode','numeric'));
+})();
+</script>
+</body>
+</html>
